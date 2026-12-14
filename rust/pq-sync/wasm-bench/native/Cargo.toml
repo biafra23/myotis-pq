@@ -1,0 +1,18 @@
+[package]
+name = "pqbench-native"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4", features = ["experimental_prover"] }
+aggregation = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4", features = ["signers-cache"] }
+experimental_dispatch = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4" }
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

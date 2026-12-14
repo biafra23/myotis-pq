@@ -1,0 +1,20 @@
+[package]
+name = "pqbench_wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+aggregation = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[workspace]

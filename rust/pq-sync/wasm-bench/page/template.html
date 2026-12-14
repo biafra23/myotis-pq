@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>leanVM aggregate proof: WebAssembly verify benchmark</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fbfbf9; --fg:#1d1d1b; --mute:#6b6b66; --line:#deded8; --acc:#2456c7; --ok:#1e7a3c; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --fg:#ececea; --mute:#9a9a94; --line:#33332f; --acc:#7aa2ff; --ok:#5cc983; --bad:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  p { margin: 6px 0; }
+  .mute { color: var(--mute); font-size: .88rem; }
+  .note { border-left: 3px solid var(--acc); padding: 6px 10px; margin: 12px 0; font-size: .9rem; }
+  button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 1px solid var(--acc); background: var(--acc); color: #fff; min-height: 44px; }
+  button.sec { background: transparent; color: var(--acc); }
+  button:disabled { opacity: .5; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin: 14px 0; }
+  #status { font-variant-numeric: tabular-nums; min-height: 1.5em; }
+  .wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { font-weight: 600; color: var(--mute); }
+  tr:last-child td { border-bottom: 0; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  dl { display:grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: .88rem; margin: 8px 0; }
+  dt { color: var(--mute); } dd { margin: 0; word-break: break-word; }
+  textarea { width: 100%; min-height: 120px; font: 12px/1.4 ui-monospace,Menlo,monospace; background: transparent; color: inherit; border:1px solid var(--line); border-radius: 8px; padding: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>leanVM aggregate proof: verify in WebAssembly</h1>
+  <p class="mute">leanVM commit <code>__COMMIT__</code> (leanXMSS aggregation, Keccak-256, WHIR). Parameters are <b>not final</b>; leanVM is not production ready. Built __BUILT__.</p>
+  <div class="note">Everything runs locally in this page: the verifier (Rust compiled to wasm32, single-threaded) and the proofs are embedded. No network requests are made.
+    Each build first compiles the aggregation guest program (a one-time setup the verifier needs, several seconds, ~150 MiB), then verifies each proof 3 times to warm up and 20 times measured. Expect about 30–90 s in total on a phone. Keep the screen on.</div>
+  <div class="row">
+    <button id="run">Run benchmark</button>
+    <button id="copy" class="sec" disabled>Copy results</button>
+  </div>
+  <p id="status" class="mute">Ready.</p>
+  <p id="watch" class="mute"></p>
+  <dl id="env"></dl>
+  <div class="wrap"><table id="tbl">
+    <thead><tr><th>Proof</th><th>Build</th><th>Median ms</th><th>Min ms</th><th>Max ms</th><th>Checks</th><th>Size KiB</th><th>1st ms</th><th>Wasm mem MiB</th><th>Verify heap MiB</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <div class="wrap"><table id="setup">
+    <thead><tr><th>Build</th><th>SIMD</th><th>Wasm KiB</th><th>Compile ms</th><th>Instantiate ms</th><th>Guest setup ms</th><th>Setup heap peak MiB</th><th>Mem after setup MiB</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p class="mute">Checks: valid proof accepted / proof with one flipped byte rejected / same proof against a different message rejected. "Wasm mem" is the linear memory size after verifying (it never shrinks, so it includes the guest setup). "Verify heap" is the extra Rust heap the verification itself allocated.</p>
+  <textarea id="out" readonly placeholder="Results will appear here as JSON."></textarea>
+  <p class="mute">Proofs: 512 leanXMSS signatures over one message (sync-committee size) at code rate 1/2, 1/4, 1/8, 1/16 (log-inv-rate 1–4), plus one 2-to-1 recursion proof (two leaves of 650 signatures each, recursion rate 1/2). Proved natively with the experimental prover on __HOST__.</p>
+</main>
+<script id="worker-src" type="text/plain">
+__CORE__
+const toBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+self.onunhandledrejection = (ev) => postMessage({ type: 'error', text: 'unhandled rejection in worker: ' + String(ev.reason && ev.reason.stack || ev.reason) });
+onmessage = async (e) => {
+  const { builds, proofs, claims } = e.data;
+  const now = () => performance.now();
+  try {
+    if (typeof WebAssembly === 'undefined') throw new Error('WebAssembly is not available in this browser\'s workers (is the JavaScript JIT disabled for this site?)');
+    for (const b of builds) {
+      postMessage({ type: 'status', text: 'Compiling ' + b.label + ' wasm…' });
+      let t0 = now();
+      const module = await WebAssembly.compile(b.bytes);
+      const compileMs = now() - t0;
+      t0 = now();
+      const inst = await WebAssembly.instantiate(module, {});
+      const instantiateMs = now() - t0;
+      const ex = inst.exports;
+      postMessage({ type: 'status', text: b.label + ': compiling the aggregation guest (one-time setup)…' });
+      t0 = now(); ex.init(); const initMs = now() - t0;
+      postMessage({ type: 'setup', row: { build: b.label, simd: b.simd, wasmKiB: b.bytes.length / 1024, compileMs, instantiateMs, initMs,
+        heapInitPeakMiB: ex.heap_peak() / 1048576, memAfterInitMiB: ex.memory.buffer.byteLength / 1048576 } });
+      for (const p of proofs) {
+        postMessage({ type: 'status', text: b.label + ': verifying ' + p.name + '…' });
+        const c = claims[p.claims];
+        const r = await benchInstance(ex, p.bytes, c, { now });
+        const neg = negativeOn(ex, p.bytes, c);
+        postMessage({ type: 'row', row: { build: b.label, simd: b.simd, proof: p.name, proofKiB: p.bytes.length / 1024, ...r, neg } });
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    postMessage({ type: 'done' });
+  } catch (err) { postMessage({ type: 'error', text: String(err && err.stack || err) }); }
+};
+</script>
+<script>
+const COMMIT = '__COMMIT__';
+const DATA = __DATA__;
+const $ = (id) => document.getElementById(id);
+const fx = (v, d = 1) => (v == null || Number.isNaN(v)) ? '–' : v.toFixed(d);
+const b64 = (s) => { const t = atob(s); const u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
+const simdProbe = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+const wasmOK = typeof WebAssembly === 'object' && typeof WebAssembly.compile === 'function';
+const simdOK = (() => { try { return WebAssembly.validate(simdProbe); } catch { return false; } })();
+const JIT_HINT = 'If your browser disables the JavaScript JIT (e.g. GrapheneOS Vanadium, Edge "strict" mode, Lockdown Mode), WebAssembly is off or runs in a slow interpreter: enable the JIT for this site and reload.';
+const env = { userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+  deviceMemory: navigator.deviceMemory ?? null, wasmAvailable: wasmOK, wasmSimdSupported: simdOK, crossOriginIsolated: self.crossOriginIsolated ?? false,
+  leanvmCommit: COMMIT, parametersFinal: false };
+function showEnv() {
+  $('env').innerHTML = '';
+  for (const [k, v] of Object.entries({ 'User agent': env.userAgent, 'hardwareConcurrency': env.hardwareConcurrency, 'deviceMemory': env.deviceMemory == null ? 'not exposed' : env.deviceMemory + ' GiB', 'Wasm SIMD': env.wasmSimdSupported ? 'supported' : 'not supported' })) {
+    const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = String(v); $('env').append(dt, dd);
+  }
+}
+showEnv();
+if (!wasmOK) { $('status').textContent = 'WebAssembly is not available in this browser. ' + JIT_HINT + ' You can still press Run to record the failure.'; $('status').className = 'bad'; }
+let results = null;
+function textReport() {
+  const lines = ['leanVM wasm verify benchmark, commit ' + COMMIT + ' (parameters not final)',
+    'UA: ' + env.userAgent, 'hardwareConcurrency: ' + env.hardwareConcurrency + ', deviceMemory: ' + env.deviceMemory + ', wasm: ' + env.wasmAvailable + ', wasm SIMD: ' + env.wasmSimdSupported, ''];
+  if (results.error) lines.push('FAILED at step: ' + (results.failedAt || '?'), 'error: ' + results.error, '');
+  else if (!results.finished) lines.push('INCOMPLETE: still running at step: ' + (results.step || '?') + ' after ' + fx(results.elapsedSeconds, 0) + ' s', '');
+  for (const s of results.setup) lines.push(`setup ${s.build}: compile ${fx(s.compileMs)} ms, instantiate ${fx(s.instantiateMs)} ms, guest setup ${fx(s.initMs,0)} ms, setup heap ${fx(s.heapInitPeakMiB)} MiB, mem ${fx(s.memAfterInitMiB)} MiB`);
+  lines.push('', 'build | proof | KiB | median | min | max ms | wasm MiB | verify heap MiB | ok/flip/wrongmsg');
+  for (const r of results.rows) lines.push(`${r.build} | ${r.proof} | ${fx(r.proofKiB)} | ${fx(r.medianMs)} | ${fx(r.minMs)} | ${fx(r.maxMs)} | ${fx(r.peakMemMiB)} | ${fx(r.heapVerifyPeakMiB,2)} | ${r.neg.correct}/${r.neg.flippedProofByte}/${r.neg.wrongMessage}`);
+  return lines.join('\n') + '\n\nJSON:\n' + JSON.stringify(results);
+}
+$('run').onclick = () => {
+  $('run').disabled = true; $('copy').disabled = false;
+  $('tbl').tBodies[0].innerHTML = ''; $('setup').tBodies[0].innerHTML = ''; $('out').value = ''; $('status').className = 'mute'; $('watch').textContent = '';
+  results = { env, startedAt: new Date().toISOString(), setup: [], rows: [], step: 'starting', finished: false };
+  const t0 = performance.now();
+  let stepStart = t0, w = null, ticker = null, ended = false;
+  const step = (text) => { results.step = text; stepStart = performance.now(); };
+  const finish = (errText) => {
+    if (ended) return; ended = true;
+    clearInterval(ticker);
+    results.totalSeconds = (performance.now() - t0) / 1000; results.elapsedSeconds = results.totalSeconds;
+    if (errText) { results.error = errText; results.failedAt = results.step; $('status').textContent = 'Failed at "' + results.step + '": ' + errText + (wasmOK ? '' : ' ' + JIT_HINT); $('status').className = 'bad'; }
+    else { results.finished = true; $('status').textContent = 'Done in ' + fx(results.totalSeconds, 0) + ' s.'; }
+    $('watch').textContent = '';
+    $('out').value = textReport(); $('run').disabled = false; $('copy').disabled = false;
+    if (w) w.terminate();
+    window.__results = results;
+  };
+  ticker = setInterval(() => {
+    const now = performance.now(), inStep = (now - stepStart) / 1000;
+    results.elapsedSeconds = (now - t0) / 1000;
+    let t = results.step + ' — ' + fx(inStep, 0) + ' s in this step, ' + fx(results.elapsedSeconds, 0) + ' s total.';
+    if (inStep > 60) t += ' Still running. With the JIT disabled this can take many minutes; "Copy results" copies what has finished so far.';
+    $('watch').textContent = t;
+  }, 1000);
+  try {
+    step('decoding embedded data');
+    const claims = Object.fromEntries(Object.entries(DATA.claims).map(([k, v]) => [k, b64(v)]));
+    const proofs = DATA.proofs.map(p => ({ name: p.name, claims: p.claims, bytes: b64(p.b64) }));
+    const builds = [{ label: 'plain', simd: false, bytes: b64(DATA.wasm.plain) }];
+    if (simdOK) builds.push({ label: 'simd128', simd: true, bytes: b64(DATA.wasm.simd) });
+    if (!wasmOK) throw new Error('WebAssembly is not available in this browser.');
+    step('starting the worker');
+    const src = $('worker-src').textContent;
+    w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'status') { step(m.text); $('status').textContent = m.text + ' (' + fx((performance.now() - t0) / 1000, 0) + ' s)'; }
+      else if (m.type === 'setup') {
+        results.setup.push(m.row); const r = m.row; const tr = document.createElement('tr');
+        for (const v of [r.build, r.simd ? 'yes' : 'no', fx(r.wasmKiB, 0), fx(r.compileMs), fx(r.instantiateMs), fx(r.initMs, 0), fx(r.heapInitPeakMiB), fx(r.memAfterInitMiB)]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); }
+        $('setup').tBodies[0].append(tr);
+      } else if (m.type === 'row') {
+        results.rows.push(m.row); const r = m.row; const tr = document.createElement('tr');
+        const okAll = r.neg.correct === 1 && r.neg.flippedProofByte === 0 && r.neg.wrongMessage === 0 && r.valid;
+        const cell = (v, cls) => { const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.append(td); };
+        for (const v of [r.proof, r.build, fx(r.medianMs), fx(r.minMs), fx(r.maxMs)]) cell(v);
+        cell(okAll ? 'pass' : `FAIL ${r.neg.correct}/${r.neg.flippedProofByte}/${r.neg.wrongMessage}`, okAll ? 'ok' : 'bad');
+        for (const v of [fx(r.proofKiB), fx(r.firstVerifyMs), fx(r.peakMemMiB), fx(r.heapVerifyPeakMiB, 2)]) cell(v);
+        $('tbl').tBodies[0].append(tr);
+      } else if (m.type === 'done') finish(null);
+      else if (m.type === 'error') finish(m.text);
+    };
+    w.onerror = (e) => { e.preventDefault(); finish('worker error: ' + (e.message || 'unknown (the worker may have run out of memory)') + (e.filename ? ' at ' + e.lineno + ':' + e.colno : '')); };
+    w.onmessageerror = () => finish('worker message could not be decoded');
+    w.postMessage({ builds, proofs, claims }, [...builds.map(b => b.bytes.buffer)]);
+  } catch (err) { finish(String(err && err.message || err)); }
+};
+window.addEventListener('unhandledrejection', (ev) => { $('status').textContent = 'Error: ' + String(ev.reason); $('status').className = 'bad'; $('run').disabled = false; });
+$('copy').onclick = async () => {
+  if (!results) return;
+  const text = textReport();
+  try { await navigator.clipboard.writeText(text); $('status').textContent = 'Copied.'; }
+  catch { $('out').value = text; $('out').focus(); $('out').select(); try { document.execCommand('copy'); $('status').textContent = 'Copied.'; } catch { $('status').textContent = 'Select the text below and copy it.'; } }
+};
+</script>
+</body>
+</html>
