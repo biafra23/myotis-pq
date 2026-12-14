@@ -81,6 +81,17 @@ Notes on the numbers:
 | simd128, after wasm-opt -O3 | 1,394,913 | 429,433 | 327,146 |
 | whole page (2 opt modules + 5 proofs + claims, base64) | 5,586,705 | 2,578,436 | 2,113,583 |
 
+## Phone results
+
+These are reports pasted back from the page's "Copy results" button. Times are medians in ms (min–max); there were 20 runs per proof after 3 warm-ups.
+
+| device | build | 512 · 1/2 | 512 · 1/4 | 512 · 1/8 | 512 · 1/16 | 2→1 rec | guest setup | memory |
+|---|---|---|---|---|---|---|---|---|
+| Android phone, WebView Chrome 158, 8 cores, deviceMemory 8 (2026-12-14) | plain | 25.8 (25–37) | 22.9 (22–24) | 21.8 (21–23) | 20.9 (20–21) | 34.0 (33–35) | 2,597 ms | 155.5 MiB heap peak, 222 MiB wasm |
+| same | simd128 | 23.4 (23–26) | 21.0 (21–22) | 20.0 (19–20) | 19.2 (19–20) | 32.0 (31–34) | 2,583 ms | same |
+
+All proofs were accepted, and every flipped-byte and wrong-message check was rejected. The whole run took 11.5 s.
+
 ## The phone page
 
 - File: `out/index.html`, built by `page/build.py` (5.6 MB, about 2.1 MB brotli). It is self-contained: both wasm-opt'd modules, the four 512-signer proofs (rates 1/2…1/16), the 2→1 recursion proof and the two claims lists are embedded as base64. There are no external requests (checked in headless Chromium: zero non-file/blob requests) and no trackers.
