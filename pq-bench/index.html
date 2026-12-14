@@ -42,6 +42,7 @@
     <button id="copy" class="sec" disabled>Copy results</button>
   </div>
   <p id="status" class="mute">Ready.</p>
+  <p id="watch" class="mute"></p>
   <dl id="env"></dl>
   <div class="wrap"><table id="tbl">
     <thead><tr><th>Proof</th><th>Build</th><th>Median ms</th><th>Min ms</th><th>Max ms</th><th>Checks</th><th>Size KiB</th><th>1st ms</th><th>Wasm mem MiB</th><th>Verify heap MiB</th></tr></thead>
@@ -119,10 +120,12 @@ function negativeOn(ex, proof, claims) {
 
 
 const toBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+self.onunhandledrejection = (ev) => postMessage({ type: 'error', text: 'unhandled rejection in worker: ' + String(ev.reason && ev.reason.stack || ev.reason) });
 onmessage = async (e) => {
   const { builds, proofs, claims } = e.data;
   const now = () => performance.now();
   try {
+    if (typeof WebAssembly === 'undefined') throw new Error('WebAssembly is not available in this browser\'s workers (is the JavaScript JIT disabled for this site?)');
     for (const b of builds) {
       postMessage({ type: 'status', text: 'Compiling ' + b.label + ' wasm…' });
       let t0 = now();
@@ -156,9 +159,11 @@ const $ = (id) => document.getElementById(id);
 const fx = (v, d = 1) => (v == null || Number.isNaN(v)) ? '–' : v.toFixed(d);
 const b64 = (s) => { const t = atob(s); const u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
 const simdProbe = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+const wasmOK = typeof WebAssembly === 'object' && typeof WebAssembly.compile === 'function';
 const simdOK = (() => { try { return WebAssembly.validate(simdProbe); } catch { return false; } })();
+const JIT_HINT = 'If your browser disables the JavaScript JIT (e.g. GrapheneOS Vanadium, Edge "strict" mode, Lockdown Mode), WebAssembly is off or runs in a slow interpreter: enable the JIT for this site and reload.';
 const env = { userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency ?? null,
-  deviceMemory: navigator.deviceMemory ?? null, wasmSimdSupported: simdOK, crossOriginIsolated: self.crossOriginIsolated ?? false,
+  deviceMemory: navigator.deviceMemory ?? null, wasmAvailable: wasmOK, wasmSimdSupported: simdOK, crossOriginIsolated: self.crossOriginIsolated ?? false,
   leanvmCommit: COMMIT, parametersFinal: false };
 function showEnv() {
   $('env').innerHTML = '';
@@ -167,53 +172,79 @@ function showEnv() {
   }
 }
 showEnv();
+if (!wasmOK) { $('status').textContent = 'WebAssembly is not available in this browser. ' + JIT_HINT + ' You can still press Run to record the failure.'; $('status').className = 'bad'; }
 let results = null;
 function textReport() {
   const lines = ['leanVM wasm verify benchmark, commit ' + COMMIT + ' (parameters not final)',
-    'UA: ' + env.userAgent, 'hardwareConcurrency: ' + env.hardwareConcurrency + ', deviceMemory: ' + env.deviceMemory + ', wasm SIMD: ' + env.wasmSimdSupported, ''];
+    'UA: ' + env.userAgent, 'hardwareConcurrency: ' + env.hardwareConcurrency + ', deviceMemory: ' + env.deviceMemory + ', wasm: ' + env.wasmAvailable + ', wasm SIMD: ' + env.wasmSimdSupported, ''];
+  if (results.error) lines.push('FAILED at step: ' + (results.failedAt || '?'), 'error: ' + results.error, '');
+  else if (!results.finished) lines.push('INCOMPLETE: still running at step: ' + (results.step || '?') + ' after ' + fx(results.elapsedSeconds, 0) + ' s', '');
   for (const s of results.setup) lines.push(`setup ${s.build}: compile ${fx(s.compileMs)} ms, instantiate ${fx(s.instantiateMs)} ms, guest setup ${fx(s.initMs,0)} ms, setup heap ${fx(s.heapInitPeakMiB)} MiB, mem ${fx(s.memAfterInitMiB)} MiB`);
   lines.push('', 'build | proof | KiB | median | min | max ms | wasm MiB | verify heap MiB | ok/flip/wrongmsg');
   for (const r of results.rows) lines.push(`${r.build} | ${r.proof} | ${fx(r.proofKiB)} | ${fx(r.medianMs)} | ${fx(r.minMs)} | ${fx(r.maxMs)} | ${fx(r.peakMemMiB)} | ${fx(r.heapVerifyPeakMiB,2)} | ${r.neg.correct}/${r.neg.flippedProofByte}/${r.neg.wrongMessage}`);
   return lines.join('\n') + '\n\nJSON:\n' + JSON.stringify(results);
 }
 $('run').onclick = () => {
-  $('run').disabled = true; $('copy').disabled = true;
-  $('tbl').tBodies[0].innerHTML = ''; $('setup').tBodies[0].innerHTML = ''; $('out').value = '';
-  results = { env, startedAt: new Date().toISOString(), setup: [], rows: [] };
-  const claims = Object.fromEntries(Object.entries(DATA.claims).map(([k, v]) => [k, b64(v)]));
-  const proofs = DATA.proofs.map(p => ({ name: p.name, claims: p.claims, bytes: b64(p.b64) }));
-  const builds = [{ label: 'plain', simd: false, bytes: b64(DATA.wasm.plain) }];
-  if (simdOK) builds.push({ label: 'simd128', simd: true, bytes: b64(DATA.wasm.simd) });
-  const src = $('worker-src').textContent;
-  const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  $('run').disabled = true; $('copy').disabled = false;
+  $('tbl').tBodies[0].innerHTML = ''; $('setup').tBodies[0].innerHTML = ''; $('out').value = ''; $('status').className = 'mute'; $('watch').textContent = '';
+  results = { env, startedAt: new Date().toISOString(), setup: [], rows: [], step: 'starting', finished: false };
   const t0 = performance.now();
-  w.onmessage = (e) => {
-    const m = e.data;
-    if (m.type === 'status') $('status').textContent = m.text + ' (' + fx((performance.now() - t0) / 1000, 0) + ' s)';
-    else if (m.type === 'setup') {
-      results.setup.push(m.row); const r = m.row; const tr = document.createElement('tr');
-      for (const v of [r.build, r.simd ? 'yes' : 'no', fx(r.wasmKiB, 0), fx(r.compileMs), fx(r.instantiateMs), fx(r.initMs, 0), fx(r.heapInitPeakMiB), fx(r.memAfterInitMiB)]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); }
-      $('setup').tBodies[0].append(tr);
-    } else if (m.type === 'row') {
-      results.rows.push(m.row); const r = m.row; const tr = document.createElement('tr');
-      const okAll = r.neg.correct === 1 && r.neg.flippedProofByte === 0 && r.neg.wrongMessage === 0 && r.valid;
-      const cell = (v, cls) => { const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.append(td); };
-      for (const v of [r.proof, r.build, fx(r.medianMs), fx(r.minMs), fx(r.maxMs)]) cell(v);
-      cell(okAll ? 'pass' : `FAIL ${r.neg.correct}/${r.neg.flippedProofByte}/${r.neg.wrongMessage}`, okAll ? 'ok' : 'bad');
-      for (const v of [fx(r.proofKiB), fx(r.firstVerifyMs), fx(r.peakMemMiB), fx(r.heapVerifyPeakMiB, 2)]) cell(v);
-      $('tbl').tBodies[0].append(tr);
-    } else if (m.type === 'done' || m.type === 'error') {
-      results.totalSeconds = (performance.now() - t0) / 1000;
-      if (m.type === 'error') { results.error = m.text; $('status').textContent = 'Error: ' + m.text; $('status').className = 'bad'; }
-      else $('status').textContent = 'Done in ' + fx(results.totalSeconds, 0) + ' s.';
-      $('out').value = textReport(); $('run').disabled = false; $('copy').disabled = false; w.terminate();
-      window.__results = results;
-    }
+  let stepStart = t0, w = null, ticker = null, ended = false;
+  const step = (text) => { results.step = text; stepStart = performance.now(); };
+  const finish = (errText) => {
+    if (ended) return; ended = true;
+    clearInterval(ticker);
+    results.totalSeconds = (performance.now() - t0) / 1000; results.elapsedSeconds = results.totalSeconds;
+    if (errText) { results.error = errText; results.failedAt = results.step; $('status').textContent = 'Failed at "' + results.step + '": ' + errText + (wasmOK ? '' : ' ' + JIT_HINT); $('status').className = 'bad'; }
+    else { results.finished = true; $('status').textContent = 'Done in ' + fx(results.totalSeconds, 0) + ' s.'; }
+    $('watch').textContent = '';
+    $('out').value = textReport(); $('run').disabled = false; $('copy').disabled = false;
+    if (w) w.terminate();
+    window.__results = results;
   };
-  w.onerror = (e) => { $('status').textContent = 'Worker error: ' + e.message; $('run').disabled = false; };
-  w.postMessage({ builds, proofs, claims }, [...builds.map(b => b.bytes.buffer)]);
+  ticker = setInterval(() => {
+    const now = performance.now(), inStep = (now - stepStart) / 1000;
+    results.elapsedSeconds = (now - t0) / 1000;
+    let t = results.step + ' — ' + fx(inStep, 0) + ' s in this step, ' + fx(results.elapsedSeconds, 0) + ' s total.';
+    if (inStep > 60) t += ' Still running. With the JIT disabled this can take many minutes; "Copy results" copies what has finished so far.';
+    $('watch').textContent = t;
+  }, 1000);
+  try {
+    step('decoding embedded data');
+    const claims = Object.fromEntries(Object.entries(DATA.claims).map(([k, v]) => [k, b64(v)]));
+    const proofs = DATA.proofs.map(p => ({ name: p.name, claims: p.claims, bytes: b64(p.b64) }));
+    const builds = [{ label: 'plain', simd: false, bytes: b64(DATA.wasm.plain) }];
+    if (simdOK) builds.push({ label: 'simd128', simd: true, bytes: b64(DATA.wasm.simd) });
+    if (!wasmOK) throw new Error('WebAssembly is not available in this browser.');
+    step('starting the worker');
+    const src = $('worker-src').textContent;
+    w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'status') { step(m.text); $('status').textContent = m.text + ' (' + fx((performance.now() - t0) / 1000, 0) + ' s)'; }
+      else if (m.type === 'setup') {
+        results.setup.push(m.row); const r = m.row; const tr = document.createElement('tr');
+        for (const v of [r.build, r.simd ? 'yes' : 'no', fx(r.wasmKiB, 0), fx(r.compileMs), fx(r.instantiateMs), fx(r.initMs, 0), fx(r.heapInitPeakMiB), fx(r.memAfterInitMiB)]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); }
+        $('setup').tBodies[0].append(tr);
+      } else if (m.type === 'row') {
+        results.rows.push(m.row); const r = m.row; const tr = document.createElement('tr');
+        const okAll = r.neg.correct === 1 && r.neg.flippedProofByte === 0 && r.neg.wrongMessage === 0 && r.valid;
+        const cell = (v, cls) => { const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.append(td); };
+        for (const v of [r.proof, r.build, fx(r.medianMs), fx(r.minMs), fx(r.maxMs)]) cell(v);
+        cell(okAll ? 'pass' : `FAIL ${r.neg.correct}/${r.neg.flippedProofByte}/${r.neg.wrongMessage}`, okAll ? 'ok' : 'bad');
+        for (const v of [fx(r.proofKiB), fx(r.firstVerifyMs), fx(r.peakMemMiB), fx(r.heapVerifyPeakMiB, 2)]) cell(v);
+        $('tbl').tBodies[0].append(tr);
+      } else if (m.type === 'done') finish(null);
+      else if (m.type === 'error') finish(m.text);
+    };
+    w.onerror = (e) => { e.preventDefault(); finish('worker error: ' + (e.message || 'unknown (the worker may have run out of memory)') + (e.filename ? ' at ' + e.lineno + ':' + e.colno : '')); };
+    w.onmessageerror = () => finish('worker message could not be decoded');
+    w.postMessage({ builds, proofs, claims }, [...builds.map(b => b.bytes.buffer)]);
+  } catch (err) { finish(String(err && err.message || err)); }
 };
+window.addEventListener('unhandledrejection', (ev) => { $('status').textContent = 'Error: ' + String(ev.reason); $('status').className = 'bad'; $('run').disabled = false; });
 $('copy').onclick = async () => {
+  if (!results) return;
   const text = textReport();
   try { await navigator.clipboard.writeText(text); $('status').textContent = 'Copied.'; }
   catch { $('out').value = text; $('out').focus(); $('out').select(); try { document.execCommand('copy'); $('status').textContent = 'Copied.'; } catch { $('status').textContent = 'Select the text below and copy it.'; } }
