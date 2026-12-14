@@ -91,10 +91,10 @@ These are reports pasted back from the page's "Copy results" button. Times are m
 | same | simd128 | 23.4 (23–26) | 21.0 (21–22) | 20.0 (19–20) | 19.2 (19–20) | 32.0 (31–34) | 2,583 ms | same |
 | iPhone 16e, Safari 27.2 (iOS 18.7), 4 cores reported (2026-12-14) | plain | 17 (16–19) | 15 (14–15) | 14 (13–15) | 14 (14–15) | 22 (21–24) | 1,887 ms | 155.5 MiB heap peak, 222 MiB wasm |
 | same | simd128 | 19 (18–21) | 16 (15–17) | 15 (15–16) | 15 (14–15) | 24 (23–25) | 1,942 ms | same |
-| Mac, Firefox 162 (10 cores, model not recorded) (2026-12-14) | plain | 28 (27–31) | 24 (23–25) | 23 (22–25) | 22 (22–24) | 37 (36–39) | 2,665 ms | 155.5 MiB heap peak, 222 MiB wasm |
+| MacBook Pro 2021 (M1 Max), Firefox 162 (2026-12-14) | plain | 28 (27–31) | 24 (23–25) | 23 (22–25) | 22 (22–24) | 37 (36–39) | 2,665 ms | 155.5 MiB heap peak, 222 MiB wasm |
 | same | simd128 | 28 (25–30) | 24.5 (23–25) | 24 (23–26) | 23 (22–28) | 37.5 (36–40) | 2,680 ms | same |
 
-On every device every proof was accepted and every flipped-byte and wrong-message check was rejected. A whole run took 11.5 s on the Pixel, 8.3 s on the iPhone and 12.4 s in Firefox on the Mac. Safari's timer has 1 ms resolution. On the iPhone the simd128 build is slightly slower than the plain one, and the tab handled the 222 MiB of wasm memory without reloading.
+On every device every proof was accepted and every flipped-byte and wrong-message check was rejected. A whole run took 11.5 s on the Pixel, 8.3 s on the iPhone and 12.4 s in Firefox on the MacBook. Safari's timer has 1 ms resolution. On the iPhone the simd128 build is slightly slower than the plain one, and the tab handled the 222 MiB of wasm memory without reloading.
 
 ## The phone page
 
