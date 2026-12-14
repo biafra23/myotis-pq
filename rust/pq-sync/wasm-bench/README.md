@@ -93,8 +93,10 @@ These are reports pasted back from the page's "Copy results" button. Times are m
 | same | simd128 | 19 (18–21) | 16 (15–17) | 15 (15–16) | 15 (14–15) | 24 (23–25) | 1,942 ms | same |
 | MacBook Pro 2021 (M1 Max), Firefox 162 (2026-12-14) | plain | 28 (27–31) | 24 (23–25) | 23 (22–25) | 22 (22–24) | 37 (36–39) | 2,665 ms | 155.5 MiB heap peak, 222 MiB wasm |
 | same | simd128 | 28 (25–30) | 24.5 (23–25) | 24 (23–26) | 23 (22–28) | 37.5 (36–40) | 2,680 ms | same |
+| Pixel 7a, GrapheneOS Vanadium 157, JIT disabled (wasm interpreted) (2026-12-14) | plain | 853 (844–870) | 761 (749–782) | 724 (708–741) | 706 (693–728) | 1,158 (1,141–1,177) | 82,153 ms | 155.5 MiB heap peak, 222 MiB wasm |
+| same | simd128 | 840 (836–895) | 796 (794–806) | 742 (711–762) | 743 (738–772) | 1,363 (1,310–1,534) | 82,247 ms | same |
 
-On every device every proof was accepted and every flipped-byte and wrong-message check was rejected. A whole run took 11.5 s on the Pixel, 8.3 s on the iPhone and 12.4 s in Firefox on the MacBook. Safari's timer has 1 ms resolution. On the iPhone the simd128 build is slightly slower than the plain one, and the tab handled the 222 MiB of wasm memory without reloading.
+The Pixel 7a row is the no-JIT case. GrapheneOS's Vanadium browser disables the JavaScript JIT by default, so WebAssembly runs in an interpreter: about 35–50× slower than JIT'd wasm on the other phones, with an 82 s setup. A run on the same phone with the JIT enabled for the site is still pending. On every device every proof was accepted and every flipped-byte and wrong-message check was rejected. A whole run took 11.5 s on the Pixel, 8.3 s on the iPhone and 12.4 s in Firefox on the MacBook and 386.5 s on the Pixel 7a without JIT. Safari's timer has 1 ms resolution. On the iPhone the simd128 build is slightly slower than the plain one, and the tab handled the 222 MiB of wasm memory without reloading.
 
 ## The phone page
 
