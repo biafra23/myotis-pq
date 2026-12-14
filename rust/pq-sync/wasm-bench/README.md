@@ -89,8 +89,10 @@ These are reports pasted back from the page's "Copy results" button. Times are m
 |---|---|---|---|---|---|---|---|---|
 | Pixel 10 Pro Fold (Tensor G5), WebView Chrome 158, 8 cores, deviceMemory 8 (2026-12-14) | plain | 25.8 (25–37) | 22.9 (22–24) | 21.8 (21–23) | 20.9 (20–21) | 34.0 (33–35) | 2,597 ms | 155.5 MiB heap peak, 222 MiB wasm |
 | same | simd128 | 23.4 (23–26) | 21.0 (21–22) | 20.0 (19–20) | 19.2 (19–20) | 32.0 (31–34) | 2,583 ms | same |
+| iPhone 16e, Safari 27.2 (iOS 18.7), 4 cores reported (2026-12-14) | plain | 17 (16–19) | 15 (14–15) | 14 (13–15) | 14 (14–15) | 22 (21–24) | 1,887 ms | 155.5 MiB heap peak, 222 MiB wasm |
+| same | simd128 | 19 (18–21) | 16 (15–17) | 15 (15–16) | 15 (14–15) | 24 (23–25) | 1,942 ms | same |
 
-All proofs were accepted, and every flipped-byte and wrong-message check was rejected. The whole run took 11.5 s.
+On both phones every proof was accepted and every flipped-byte and wrong-message check was rejected. A whole run took 11.5 s on the Pixel and 8.3 s on the iPhone. Safari's timer has 1 ms resolution. On the iPhone the simd128 build is slightly slower than the plain one, and the tab handled the 222 MiB of wasm memory without reloading.
 
 ## The phone page
 
