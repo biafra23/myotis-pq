@@ -1,0 +1,34 @@
+# Post-quantum sync committee PROTOTYPE (see README.md).
+#
+# Standalone workspace (own Cargo.lock), deliberately NOT a member of ../Cargo.toml:
+# leanVM is an unstable git dependency and must stay behind these two crates, out of
+# the engine build and CI (same reasoning as tor-poc / roost in ../Cargo.toml).
+[workspace]
+resolver = "3"
+members = ["lightclient", "sim"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# leanVM pinned to one commit (the one the wasm verify benchmark measured).
+# The light client uses only the verifying side of these crates.
+aggregation = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4" }
+lean_xmss = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4" }
+# The simulator proves with the experimental prover (same proof bytes as the stable one).
+lean_vm = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4", features = ["experimental_prover"] }
+experimental_dispatch = { git = "https://github.com/leanEthereum/leanVM", rev = "59d879e6acdcfd9c000f0a36a2bf18e453482fb4" }
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Tests verify STARKs; unoptimized leanVM is far too slow for that.
+[profile.test]
+opt-level = 3
+[profile.dev.package."*"]
+opt-level = 3

@@ -70,7 +70,11 @@ members = ["myotis-addr1", "myotis-bls", "myotis-consensus", "myotis-core", "myo
 # git dependency it would make every cold build fetch it.
 # Upstream's code with its own workspace manifest (vendor/ant/Cargo.toml), built only as a
 # path dependency, never as a member: no Myotis fmt or clippy runs over it.
-exclude = ["tor-poc", "roost", "swarm", "vendor"]
+#
+# pq-sync (rust/pq-sync/README.md) is an experimental post-quantum sync-committee light
+# client with its own workspace: it pins leanVM to one unstable git commit, which no
+# engine build may pull in. Build it with `cargo build --manifest-path pq-sync/Cargo.toml`.
+exclude = ["tor-poc", "roost", "swarm", "vendor", "pq-sync"]
 
 # ONE version for every myotis-* release crate (`version.workspace = true` in each
 # member). The Gradle build is the source of truth for the release version
